@@ -5,27 +5,31 @@
 [![Issues](https://img.shields.io/github/issues/franck-paul/pingBluesky)](https://github.com/franck-paul/pingBluesky/issues)
 [![License](https://img.shields.io/github/license/franck-paul/pingBluesky)](https://github.com/franck-paul/pingBluesky/blob/main/LICENSE)
 
-## Settings
+## Présentation
 
-### Bluesky instance
+Publie une notification sur Bluesky lorsqu’un billet est publié, à l’aide d’une clé d’application Bluesky.
 
-Create a new application password in your profile setting using :
+## Réglages
 
-For example:
+### Instance Bluesky
 
-* Application name: **pingBluesky** (or whatever you want)
+Créez un mot de passe d’application dans les réglages de votre profil :
 
-You validate and you get the token:
+Par exemple :
 
-1. **Your access token** ← that's what you will need below
+* Nom de l’application : **pingBluesky** (ou le nom de votre choix).
+
+Validez pour obtenir le jeton :
+
+1. **Votre jeton d’accès** ← c’est celui dont vous aurez besoin ci-dessous.
 
 ### Dotclear
 
-Then on the pingBluesky plugin main settings page:
+Ensuite, dans la page principale des réglages du plugin pingBluesky :
 
-1. Put your **account handle** host (without `https://`), example: `me.bsy.app`
-1. Put your **access token** (see above)
-1. Put a **prefix** which will be inserted at beginning of every statuses (optional)
-1. Includes **tags** in statuses (optional)
+1. Saisissez votre **identifiant de compte** (sans `https://`), par exemple : `me.bsy.app`.
+1. Saisissez votre **jeton d’accès** (voir ci-dessus).
+1. Saisissez éventuellement un **préfixe** qui sera ajouté au début de chaque publication.
+1. Indiquez éventuellement les **étiquettes** à inclure dans les publications.
 
-Then activate the plugin and save the settings.
+Activez ensuite le plugin et enregistrez les réglages.
