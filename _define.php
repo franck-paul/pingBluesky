@@ -18,9 +18,9 @@ if (isset($this) && is_object($this) && method_exists($this, 'registerModule') &
         'Ping Bluesky',
         'Ping Bluesky',
         'Franck Paul',
-        '4.2',
+        '4.3',
         [
-            'date'        => '2026-11-07T17:04:06+0100',
+            'date'        => '2026-12-19T10:45:59+0100',
             'requires'    => [['core', '2.39']],
             'type'        => 'plugin',
             'permissions' => 'My',
