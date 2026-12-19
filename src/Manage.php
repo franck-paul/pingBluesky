@@ -11,6 +11,7 @@
  * @copyright Franck Paul contact@open-time.net
  * @copyright GPL-2.0 https://www.gnu.org/licenses/gpl-2.0.html
  */
+
 declare(strict_types=1);
 
 namespace Dotclear\Plugin\pingBluesky;
@@ -98,7 +99,10 @@ class Manage
 
         $settings = My::settings();
 
-        App::backend()->page()->openModule(My::name());
+        App::backend()->page()->openModule(
+            My::name(),
+            App::backend()->page()->jsConfirmClose('ping_bluesky_params')
+        );
 
         echo App::backend()->page()->breadcrumb(
             [
@@ -137,16 +141,16 @@ class Manage
         $i = 0;
         foreach ($references_mode_options_tags as $k => $v) {
             $tagsmodes[] = (new Radio(['pb_tags_mode', 'pb_tags_mode-' . $i], $tags_mode === $k))
-                    ->value($k)
-                    ->label((new Label($v, Label::INSIDE_TEXT_AFTER)));
+                ->value($k)
+                ->label((new Label($v, Label::INSIDE_TEXT_AFTER)));
             ++$i;
         }
 
         $i = 0;
         foreach ($references_mode_options_cats as $k => $v) {
             $catsmodes[] = (new Radio(['pb_cats_mode', 'pb_cats_mode-' . $i], $cats_mode === $k))
-                    ->value($k)
-                    ->label((new Label($v, Label::INSIDE_TEXT_AFTER)));
+                ->value($k)
+                ->label((new Label($v, Label::INSIDE_TEXT_AFTER)));
             ++$i;
         }
 
@@ -154,8 +158,7 @@ class Manage
             App::blog()->getCategories()
         );
 
-        echo
-        (new Form('ping_bluesky_params'))
+        echo (new Form('ping_bluesky_params'))
             ->action(App::backend()->getPageURL())
             ->method('post')
             ->fields([
@@ -231,45 +234,45 @@ class Manage
 
                     ]),
                 (new Fieldset())
-                ->legend(new Legend(__('Tags')))
-                ->fields([
-                    (new Para())->items([
-                        (new Checkbox('pb_tags', $settings->getBool('tags', false)))
-                            ->value(1)
-                            ->label((new Label(__('List tags as hashtags'), Label::INSIDE_TEXT_AFTER))),
+                    ->legend(new Legend(__('Tags')))
+                    ->fields([
+                        (new Para())->items([
+                            (new Checkbox('pb_tags', $settings->getBool('tags', false)))
+                                ->value(1)
+                                ->label((new Label(__('List tags as hashtags'), Label::INSIDE_TEXT_AFTER))),
+                        ]),
+                        (new Note())
+                            ->class('form-note')
+                            ->text(__('The tags, inserted as hashtags are currently not recognized on Bluesky.')),
+                        (new Para())->class('pretty-title')->items([
+                            (new Text(null, __('Tags conversion mode:'))),
+                        ]),
+                        ...$tagsmodes,
                     ]),
-                    (new Note())
-                        ->class('form-note')
-                        ->text(__('The tags, inserted as hashtags are currently not recognized on Bluesky.')),
-                    (new Para())->class('pretty-title')->items([
-                        (new Text(null, __('Tags conversion mode:'))),
-                    ]),
-                    ...$tagsmodes,
-                ]),
                 (new Fieldset())
-                ->legend(new Legend(__('Categories')))
-                ->fields([
-                    (new Para())->items([
-                        (new Checkbox('pb_cats', $settings->getBool('cats', false)))
-                            ->value(1)
-                            ->label((new Label(__('List the names of the categories as hashtags'), Label::INSIDE_TEXT_AFTER))),
+                    ->legend(new Legend(__('Categories')))
+                    ->fields([
+                        (new Para())->items([
+                            (new Checkbox('pb_cats', $settings->getBool('cats', false)))
+                                ->value(1)
+                                ->label((new Label(__('List the names of the categories as hashtags'), Label::INSIDE_TEXT_AFTER))),
+                        ]),
+                        (new Note())
+                            ->class('form-note')
+                            ->text(__('It will also add the names of the parent categories')),
+                        (new Para())->class('pretty-title')->items([
+                            (new Text(null, __('Categories conversion mode:'))),
+                        ]),
+                        ...$catsmodes,
                     ]),
-                    (new Note())
-                        ->class('form-note')
-                        ->text(__('It will also add the names of the parent categories')),
-                    (new Para())->class('pretty-title')->items([
-                        (new Text(null, __('Categories conversion mode:'))),
-                    ]),
-                    ...$catsmodes,
-                ]),
                 // Submit
                 (new Para())->items([
                     (new Submit(['frmsubmit']))
                         ->value(__('Save')),
-                    ... My::hiddenFields(),
+                    ...My::hiddenFields(),
                 ]),
             ])
-        ->render();
+            ->render();
 
         App::backend()->page()->closeModule();
     }
