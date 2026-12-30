@@ -72,6 +72,171 @@ class Helper
 
         $instance = rtrim($instance, '/');
 
+        $posts = [];
+
+        try {
+            // Get posts information
+            $rs = $blog->getPosts(['post_id' => $ids]);
+            $rs->extend(Post::class);
+            while ($rs->fetch()) {
+                // Exclude password protected entries
+                if ($rs->strField('post_password') !== '') {
+                    continue;
+                }
+
+                $cat_id = $rs->intField('cat_id');
+                if ($ignore_category === false
+                    && $only_cat
+                    && $cat_id !== $only_cat_id
+                ) {
+                    // We do not ignore category and
+                    // the article's category isn't the only one that needs to be taken into account
+                    continue;
+                }
+
+                $elements = [];
+
+                // Prefix
+                if ($prefix !== '') {
+                    $elements[] = $prefix;
+                }
+
+                // Title
+                $post_title = $rs->strField('post_title');
+                $elements[] = $post_title;
+
+                // References (categories, tags)
+                $ref_facets = [];
+                $references = [];
+
+                // Categories
+                if ($addtags || $addcats) {
+                    $message = implode(' ', $elements) . ' ';
+                    $start   = strlen($message);
+                    $refs    = [];
+                    if ($addcats && $cat_id !== 0) {
+                        // Parents categories
+                        $rscats = App::blog()->getCategoryParents($cat_id);
+                        while ($rscats->fetch()) {
+                            $cat_title = $rscats->strField('cat_title');
+                            if ($cat_title !== '') {
+                                $refs[] = self::convertRef($cat_title, $catsmode);
+                            }
+                        }
+
+                        $cat_title = $rs->strField('cat_title');
+                        if ($cat_title !== '') {
+                            $refs[] = self::convertRef($cat_title, $catsmode);
+                        }
+                    }
+
+                    // Tags
+                    if ($addtags) {
+                        $post_meta = $rs->strField('post_meta');
+                        if ($post_meta !== '') {
+                            $meta = App::meta()->getMetaRecordset($post_meta, 'tag');
+                            $meta->sort('meta_id_lower', 'asc');
+                            while ($meta->fetch()) {
+                                $meta_id = $meta->strField('meta_id');
+                                if ($meta_id !== '') {
+                                    $refs[] = self::convertRef($meta_id, $tagsmode);
+                                }
+                            }
+                        }
+                    }
+
+                    if ($refs !== []) {
+                        $refs = array_unique($refs);
+                        foreach ($refs as $ref) {
+                            $references[] = '#' . $ref;
+                            $ref_facets[] = [
+                                'index' => [
+                                    'byteStart' => $start,
+                                    'byteEnd'   => $start + 1 + strlen($ref),
+                                ],
+                                'features' => [
+                                    [
+                                        'tag'   => $ref,
+                                        '$type' => 'app.bsky.richtext.facet#tag',
+                                    ],
+                                ],
+                            ];
+                            $start += strlen($ref) + 1 /* # */ + 1 /* space */;
+                        }
+                    }
+                }
+
+                // Compose message
+                $message = implode(' ', $elements) . "\n";
+                if ($ref_facets !== []) {
+                    $message .= implode(' ', $references) . "\n";
+                }
+
+                // Add URL
+                $post_url = $rs->getURL();
+                if ($post_url === '') {
+                    continue;
+                }
+
+                $start = strlen($message);
+                $message .= $post_url;
+                $link_facet = [
+                    'index' => [
+                        'byteStart' => $start,
+                        'byteEnd'   => $start + strlen($post_url),
+                    ],
+                    'features' => [
+                        [
+                            'uri'   => $post_url,
+                            '$type' => 'app.bsky.richtext.facet#link',
+                        ],
+                    ],
+                ];
+
+                // Get post lang if any else set to blog default lang
+                $lang = $rs->strField('post_lang');
+                if ($lang === '') {
+                    $lang = App::blog()->settings()->get('system')->getStr('lang', false) ?: 'en';
+                }
+
+                $posts[] = [
+                    'url'    => $post_url,
+                    'record' => [
+                        '$type'     => 'app.bsky.feed.post',
+                        'createdAt' => date('c'),
+                        'text'      => $message,
+                        'langs'     => [$lang],
+                        'facets'    => [...$ref_facets, $link_facet],
+                    ],
+                ];
+            }
+        } catch (Exception) {
+        }
+
+        if ($posts !== []) {
+            // Database is read, contact the server after the response is sent
+            register_shutdown_function(function () use ($instance, $account, $token, $posts): void {
+                if (function_exists('fastcgi_finish_request')) {
+                    fastcgi_finish_request();
+                }
+
+                self::send($instance, $account, $token, $posts);
+            });
+        }
+
+        return '';
+    }
+
+    /**
+     * Send the entries to Bluesky (no database access here)
+     *
+     * @param      string                                                      $instance  The instance
+     * @param      string                                                      $account   The account
+     * @param      string                                                      $token     The token
+     * @param      array<int, array{url: string, record: array<string, mixed>}>  $posts   The posts
+     */
+    private static function send(string $instance, string $account, #[\SensitiveParameter] string $token, array $posts): void
+    {
         // First step, create a new session
         $payload = [
             'identifier' => $account,
@@ -80,12 +245,12 @@ class Helper
 
         $curl = curl_init();
         if ($curl === false) {
-            return '';
+            return;
         }
 
         $json_payload = json_encode($payload, JSON_HEX_TAG | JSON_UNESCAPED_SLASHES);
         if ($json_payload === false) {
-            return '';
+            return;
         }
 
         curl_setopt_array($curl, [
@@ -93,7 +258,8 @@ class Helper
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_ENCODING       => '',
             CURLOPT_MAXREDIRS      => 10,
-            CURLOPT_TIMEOUT        => 0,
+            CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_TIMEOUT        => 20,
             CURLOPT_FOLLOWLOCATION => true,
             CURLOPT_HTTP_VERSION   => CURL_HTTP_VERSION_1_1,
             CURLOPT_CUSTOMREQUEST  => 'POST',
@@ -104,7 +270,7 @@ class Helper
         ]);
         $response = curl_exec($curl);
         if ($response === false || !is_string($response)) {
-            return '';
+            return;
         }
 
         /**
@@ -113,196 +279,60 @@ class Helper
          * @var ?array<string, mixed>
          */
         $session = json_decode($response, true);
-        if (is_array($session)) {
-            // Check mandatory information in response
-            $did        = isset($session['did'])       && is_string($did = $session['did']) ? $did : '';
-            $access_jwt = isset($session['accessJwt']) && is_string($access_jwt = $session['accessJwt']) ? $access_jwt : '';
-            if ($access_jwt === '' || $did === '') {
-                return '';
-            }
-
-            // Second step, post entries
-            try {
-                // Get posts information
-                $rs = $blog->getPosts(['post_id' => $ids]);
-                $rs->extend(Post::class);
-                while ($rs->fetch()) {
-                    // Exclude password protected entries
-                    if ($rs->strField('post_password') !== '') {
-                        continue;
-                    }
-
-                    $cat_id = $rs->intField('cat_id');
-                    if ($ignore_category === false
-                        && $only_cat
-                        && $cat_id !== $only_cat_id
-                    ) {
-                        // We do not ignore category and
-                        // the article's category isn't the only one that needs to be taken into account
-                        continue;
-                    }
-
-                    $elements = [];
-
-                    // Prefix
-                    if ($prefix !== '') {
-                        $elements[] = $prefix;
-                    }
-
-                    // Title
-                    $post_title = $rs->strField('post_title');
-                    $elements[] = $post_title;
-
-                    // References (categories, tags)
-                    $ref_facets = [];
-                    $references = [];
-
-                    // Categories
-                    if ($addtags || $addcats) {
-                        $message = implode(' ', $elements) . ' ';
-                        $start   = strlen($message);
-                        $refs    = [];
-                        if ($addcats && $cat_id !== 0) {
-                            // Parents categories
-                            $rscats = App::blog()->getCategoryParents($cat_id);
-                            while ($rscats->fetch()) {
-                                $cat_title = $rscats->strField('cat_title');
-                                if ($cat_title !== '') {
-                                    $refs[] = self::convertRef($cat_title, $catsmode);
-                                }
-                            }
-
-                            $cat_title = $rs->strField('cat_title');
-                            if ($cat_title !== '') {
-                                $refs[] = self::convertRef($cat_title, $catsmode);
-                            }
-                        }
-
-                        // Tags
-                        if ($addtags) {
-                            $post_meta = $rs->strField('post_meta');
-                            if ($post_meta !== '') {
-                                $meta = App::meta()->getMetaRecordset($post_meta, 'tag');
-                                $meta->sort('meta_id_lower', 'asc');
-                                while ($meta->fetch()) {
-                                    $meta_id = $meta->strField('meta_id');
-                                    if ($meta_id !== '') {
-                                        $refs[] = self::convertRef($meta_id, $tagsmode);
-                                    }
-                                }
-                            }
-                        }
-
-                        if ($refs !== []) {
-                            $refs = array_unique($refs);
-                            foreach ($refs as $ref) {
-                                $references[] = '#' . $ref;
-                                $ref_facets[] = [
-                                    'index' => [
-                                        'byteStart' => $start,
-                                        'byteEnd'   => $start + 1 + strlen($ref),
-                                    ],
-                                    'features' => [
-                                        [
-                                            'tag'   => $ref,
-                                            '$type' => 'app.bsky.richtext.facet#tag',
-                                        ],
-                                    ],
-                                ];
-                                $start += strlen($ref) + 1 /* # */ + 1 /* space */;
-                            }
-                        }
-                    }
-
-                    // Compose message
-                    $message = implode(' ', $elements) . "\n";
-                    if ($ref_facets !== []) {
-                        $message .= implode(' ', $references) . "\n";
-                    }
-
-                    // Add URL
-                    $post_url = $rs->getURL();
-                    if ($post_url === '') {
-                        continue;
-                    }
-
-                    $start = strlen($message);
-                    $message .= $post_url;
-                    $link_facet = [
-                        'index' => [
-                            'byteStart' => $start,
-                            'byteEnd'   => $start + strlen($post_url),
-                        ],
-                        'features' => [
-                            [
-                                'uri'   => $post_url,
-                                '$type' => 'app.bsky.richtext.facet#link',
-                            ],
-                        ],
-                    ];
-
-                    // Get post lang if any else set to blog default lang
-                    $lang = $rs->strField('post_lang');
-                    if ($lang === '') {
-                        $lang = App::blog()->settings()->get('system')->getStr('lang', false) ?: 'en';
-                    }
-
-                    $payload = [
-                        'repo'       => $did,
-                        'collection' => 'app.bsky.feed.post',
-                        'record'     => [
-                            '$type'     => 'app.bsky.feed.post',
-                            'createdAt' => date('c'),
-                            'text'      => $message,
-                            'langs'     => [$lang],
-                            'facets'    => [],
-                        ],
-                    ];
-                    foreach ($ref_facets as $ref_facet) {
-                        $payload['record']['facets'][] = $ref_facet;
-                    }
-
-                    $payload['record']['facets'][] = $link_facet;
-
-                    // Try to compose an Entry card
-                    $embed = self::fetchEntry($instance, $access_jwt, $post_url);
-                    if ($embed !== null) {
-                        $payload['record']['embed'] = $embed;
-                    }
-
-                    // Post entry
-                    $curl = curl_init();
-                    if ($curl === false) {
-                        return '';
-                    }
-
-                    $json_payload = json_encode($payload, JSON_HEX_TAG | JSON_UNESCAPED_SLASHES);
-                    if ($json_payload === false) {
-                        return '';
-                    }
-
-                    curl_setopt_array($curl, [
-                        CURLOPT_URL            => $instance . '/xrpc/com.atproto.repo.createRecord',
-                        CURLOPT_RETURNTRANSFER => true,
-                        CURLOPT_ENCODING       => '',
-                        CURLOPT_MAXREDIRS      => 10,
-                        CURLOPT_TIMEOUT        => 0,
-                        CURLOPT_FOLLOWLOCATION => true,
-                        CURLOPT_HTTP_VERSION   => CURL_HTTP_VERSION_1_1,
-                        CURLOPT_CUSTOMREQUEST  => 'POST',
-                        CURLOPT_POSTFIELDS     => $json_payload,
-                        CURLOPT_HTTPHEADER     => [
-                            'Content-Type: application/json',
-                            'Authorization: Bearer ' . $access_jwt,
-                        ],
-                    ]);
-                    curl_exec($curl);
-                }
-            } catch (Exception) {
-            }
+        if (!is_array($session)) {
+            return;
         }
 
-        return '';
+        $did        = isset($session['did'])       && is_string($did = $session['did']) ? $did : '';
+        $access_jwt = isset($session['accessJwt']) && is_string($access_jwt = $session['accessJwt']) ? $access_jwt : '';
+        if ($access_jwt === '' || $did === '') {
+            return;
+        }
+
+        try {
+            foreach ($posts as $post) {
+                $payload = [
+                    'repo'       => $did,
+                    'collection' => 'app.bsky.feed.post',
+                    'record'     => $post['record'],
+                ];
+
+                // Try to get oEmbed information
+                $embed = self::fetchEntry($instance, $access_jwt, $post['url']);
+                if ($embed !== null) {
+                    $payload['record']['embed'] = $embed;
+                }
+
+                $curl = curl_init();
+                if ($curl === false) {
+                    return;
+                }
+
+                $json_payload = json_encode($payload, JSON_HEX_TAG | JSON_UNESCAPED_SLASHES);
+                if ($json_payload === false) {
+                    return;
+                }
+
+                curl_setopt_array($curl, [
+                    CURLOPT_URL            => $instance . '/xrpc/com.atproto.repo.createRecord',
+                    CURLOPT_RETURNTRANSFER => true,
+                    CURLOPT_ENCODING       => '',
+                    CURLOPT_MAXREDIRS      => 10,
+                    CURLOPT_CONNECTTIMEOUT => 10,
+                    CURLOPT_TIMEOUT        => 20,
+                    CURLOPT_FOLLOWLOCATION => true,
+                    CURLOPT_HTTP_VERSION   => CURL_HTTP_VERSION_1_1,
+                    CURLOPT_CUSTOMREQUEST  => 'POST',
+                    CURLOPT_POSTFIELDS     => $json_payload,
+                    CURLOPT_HTTPHEADER     => [
+                        'Content-Type: application/json',
+                        'Authorization: Bearer ' . $access_jwt,
+                    ],
+                ]);
+                curl_exec($curl);
+            }
+        } catch (Exception) {
+        }
     }
 
     /**
@@ -388,7 +418,8 @@ class Helper
             CURLOPT_POST           => false,
             CURLOPT_ENCODING       => '',
             CURLOPT_MAXREDIRS      => 10,
-            CURLOPT_TIMEOUT        => 0,
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_TIMEOUT        => 10,
             CURLOPT_FOLLOWLOCATION => true,
             CURLOPT_HTTP_VERSION   => CURL_HTTP_VERSION_1_1,
         ]);
@@ -512,7 +543,8 @@ class Helper
             CURLOPT_POST           => false,
             CURLOPT_ENCODING       => '',
             CURLOPT_MAXREDIRS      => 10,
-            CURLOPT_TIMEOUT        => 0,
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_TIMEOUT        => 10,
             CURLOPT_FOLLOWLOCATION => true,
             CURLOPT_HTTP_VERSION   => CURL_HTTP_VERSION_1_1,
         ]);
@@ -538,7 +570,8 @@ class Helper
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_ENCODING       => '',
             CURLOPT_MAXREDIRS      => 10,
-            CURLOPT_TIMEOUT        => 0,
+            CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_TIMEOUT        => 20,
             CURLOPT_FOLLOWLOCATION => true,
             CURLOPT_HTTP_VERSION   => CURL_HTTP_VERSION_1_1,
             CURLOPT_CUSTOMREQUEST  => 'POST',
