@@ -11,6 +11,7 @@
  * @copyright Franck Paul contact@open-time.net
  * @copyright GPL-2.0 https://www.gnu.org/licenses/gpl-2.0.html
  */
+
 declare(strict_types=1);
 
 namespace Dotclear\Plugin\pingBluesky;
@@ -57,7 +58,8 @@ class Helper
             $ids = $ids->getArrayCopy();
         }
 
-        if ($instance   === ''
+        if (
+            $instance   === ''
             || $account === ''
             || $token   === ''
             || $ids     === []
@@ -85,7 +87,8 @@ class Helper
                 }
 
                 $cat_id = $rs->intField('cat_id');
-                if ($ignore_category === false
+                if (
+                    $ignore_category === false
                     && $only_cat
                     && $cat_id !== $only_cat_id
                 ) {
@@ -391,7 +394,7 @@ class Helper
      *
      * @return     null|array{'$type': string, external: array{uri: string, title: string, description: string, thumb?: string}}  The entry card to embed or null on error.
      */
-    private static function fetchEntry(string $instance, string $access_jwt, string $url): ?array
+    private static function fetchEntry(string $instance, #[\SensitiveParameter] string $access_jwt, string $url): ?array
     {
         if ($url === '' || $access_jwt === '') {
             return null;
@@ -428,7 +431,8 @@ class Helper
         }
 
         $response = curl_exec($curl);
-        if ($response === false
+        if (
+            $response === false
             || !is_string($response)
             || $response === ''
         ) {
@@ -480,7 +484,9 @@ class Helper
                     break;
                 }
             }
-        } if ($card['description'] === '') {
+        }
+
+        if ($card['description'] === '') {
             // Description missing: no card
             return null;
         }
@@ -523,7 +529,7 @@ class Helper
      *
      * @return     null|string  The thumb image to use in embed entry or null on error
      */
-    private static function uploadMediaToBluesky(string $instance, string $access_jwt, string $img_src): ?string
+    private static function uploadMediaToBluesky(string $instance, #[\SensitiveParameter] string $access_jwt, string $img_src): ?string
     {
         if ($img_src === '' || $access_jwt === '') {
             return null;
@@ -587,7 +593,8 @@ class Helper
         }
 
         $blob_resp = json_decode($response, true);
-        if (is_array($blob_resp)
+        if (
+            is_array($blob_resp)
             && isset($blob_resp['blob'])
             && is_string($blob_resp['blob'])
         ) {
